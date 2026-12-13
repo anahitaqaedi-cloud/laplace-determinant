@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laplace Determinant Calculator</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background: #f1f5f9;
+    color: #172033;
+    margin: 0;
+    padding: 25px;
+}
+
+.container {
+    max-width: 1000px;
+    margin: auto;
+    background: white;
+    padding: 25px;
+    border-radius: 12px;
+}
+
+h1 {
+    color: #173b65;
+}
+
+button, select {
+    padding: 12px;
+    margin: 5px;
+    border-radius: 6px;
+    font-size: 15px;
+}
+
+button {
+    background: #2563eb;
+    color: white;
+    border: none;
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+
+#calculate {
+    background: #16834b;
+}
+
+#matrix {
+    overflow-x: auto;
+    margin: 20px 0;
+}
+
+.cell {
+    width: 48px;
+    padding: 8px;
+    margin: 3px;
+    text-align: center;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+}
+
+.matrix-row {
+    display: flex;
+    width: max-content;
+}
+
+progress {
+    width: 100%;
+    height: 25px;
+    margin-top: 15px;
+    accent-color: #16834b;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 20px;
+}
+
+th, td {
+    border: 1px solid #dbe2ea;
+    padding: 10px;
+    text-align: center;
+}
+
+th {
+    background: #173b65;
+    color: white;
+}
+
+#status {
+    line-height: 1.8;
+    color: #475569;
+}
+
+.chart {
+    margin-top: 30px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>Laplace Determinant Calculator</h1>
+
+<p>Recursive Algorithm and Time Complexity Analysis</p>
+
+<hr>
+
+<label>Matrix Size:</label>
+
+<select id="size" onchange="generateMatrix()">
+    <option>3</option>
+    <option>4</option>
+    <option>5</option>
+    <option>6</option>
+    <option>7</option>
+    <option>8</option>
+    <option>9</option>
+    <option>10</option>
+</select>
+
+<button id="generate" onclick="generateMatrix()">
+    Generate Matrix
+</button>
+
+<div id="matrix"></div>
+
+<button id="calculate" onclick="calculate()" disabled>
+    Calculate
+</button>
+
+<progress id="progress" value="0" max="100"></progress>
+
+<p id="status">Loading Python environment...</p>
+
+<h2 id="answer"></h2>
+
+<h2>Calculation Results</h2>
+
+<table>
+<thead>
+<tr>
+    <th>Matrix Size</th>
+    <th>Determinant</th>
+    <th>Function Calls</th>
+    <th>Time (seconds)</th>
+</tr>
+</thead>
+
+<tbody id="results"></tbody>
+</table>
+
+<div class="chart">
+    <canvas id="timeChart"></canvas>
+</div>
+
+</div>
+
+<script>
+
+const workerCode = `
+
+importScripts(
+    "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"
+);
+
+let pyodide;
+
+async function initialize() {
+    try {
+        pyodide = await loadPyodide();
+        postMessage({type: "ready"});
+    } catch (error) {
+        postMessage({
+            type: "error",
+            message: String(error)
+        });
+    }
+}
+
+initialize();
+
+onmessage = async function(event) {
+
+    try {
+
+        pyodide.globals.set(
+            "input_json",
+            JSON.stringify(event.data)
+        );
+
+        await pyodide.runPythonAsync(\`
+
+import time
+import random
+import json
+from js import postMessage
+from pyodide.ffi import to_js
+
+
+# Recursive Laplace algorithm
+
+def determinant(matrix):
+
+    global calls
+
+    calls += 1
+
+    if calls % 20000 == 0:
+        update_progress()
+
+    n = len(matrix)
+
+    if n == 1:
+        return matrix[0][0]
+
+    result = 0
+
+    for j in range(n):
+
+        minor = []
+
+        for row in matrix[1:]:
+            minor.append(row[:j] + row[j+1:])
+
+        result += (
+            (-1)**j *
+            matrix[0][j] *
+            determinant(minor)
+        )
+
+    return result
+
+
+# Total number of recursive calls
+
+def total_calls(n):
+
+    if n == 1:
+        return 1
+
+    return 1 + n * total_calls(n - 1)
+
+
+# Update progress
+
+def update_progress():
+
+    elapsed = time.perf_counter() - start_time
+
+    percent = calls / expected_calls * 100
+
+    remaining = (
+        elapsed / calls
+    ) * (expected_calls - calls)
+
+    postMessage(to_js({
+        "type": "progress",
+        "percent": percent,
+        "elapsed": elapsed,
+        "remaining": remaining,
+        "calls": calls,
+        "n": current_n
+    }, dict_converter=__import__("js").Object.fromEntries))
+
+
+# Read user input
+
+data = json.loads(input_json)
+
+size = data["size"]
+
+input_matrix = data["matrix"]
+
+calls = 0
+
+expected_calls = sum(
+    total_calls(n)
+    for n in range(3, size + 1)
+)
+
+start_time = time.perf_counter()
+
+
+# Calculate all matrix sizes
+
+for n in range(3, size + 1):
+
+    current_n = n
+
+    if n == size:
+
+        matrix = input_matrix
+
+    else:
+
+        matrix = [
+            [random.randint(1, 9) for j in range(n)]
+            for i in range(n)
+        ]
+
+    previous_calls = calls
+
+    matrix_start = time.perf_counter()
+
+    answer = determinant(matrix)
+
+    elapsed_time = time.perf_counter() - matrix_start
+
+    postMessage(to_js({
+        "type": "result",
+        "n": n,
+        "determinant": str(answer),
+        "calls": calls - previous_calls,
+        "time": elapsed_time
+    }, dict_converter=__import__("js").Object.fromEntries))
+
+    update_progress()
+
+
+postMessage(to_js({
+    "type": "completed",
+    "determinant": str(answer),
+    "calls": calls,
+    "time": time.perf_counter() - start_time
+}, dict_converter=__import__("js").Object.fromEntries))
+
+        \`);
+
+    } catch(error) {
+
+        postMessage({
+            type: "error",
+            message: String(error)
+        });
+
+    }
+};
+
+`;
+
+const blob = new Blob(
+    [workerCode],
+    {type: "application/javascript"}
+);
+
+const worker = new Worker(
+    URL.createObjectURL(blob)
+);
+
+let historyN = [];
+let historyTime = [];
+let chart = null;
+let ready = false;
+
+
+function generateMatrix() {
+
+    const n = Number(
+        document.getElementById("size").value
+    );
+
+    const container = document.getElementById("matrix");
+
+    container.innerHTML = "";
+
+    for (let i = 0; i < n; i++) {
+
+        const row = document.createElement("div");
+
+        row.className = "matrix-row";
+
+        for (let j = 0; j < n; j++) {
+
+            const input = document.createElement("input");
+
+            input.type = "number";
+
+            input.className = "cell";
+
+            input.value = Math.floor(Math.random() * 9) + 1;
+
+            row.appendChild(input);
+        }
+
+        container.appendChild(row);
+    }
+}
+
+
+function setBusy(busy) {
+
+    document.getElementById("calculate").disabled = busy || !ready;
+
+    document.getElementById("generate").disabled = busy;
+
+    document.getElementById("size").disabled = busy;
+
+    document.querySelectorAll(".cell").forEach(
+        input => input.disabled = busy
+    );
+}
+
+
+function calculate() {
+
+    const n = Number(
+        document.getElementById("size").value
+    );
+
+    const cells = document.querySelectorAll(".cell");
+
+    let matrix = [];
+
+    for (let i = 0; i < n; i++) {
+
+        let row = [];
+
+        for (let j = 0; j < n; j++) {
+
+            const raw = cells[i*n+j].value;
+
+            const value = Number(raw);
+
+            if (
+                raw === "" ||
+                !Number.isSafeInteger(value)
+            ) {
+                alert("Please enter valid integers.");
+                return;
+            }
+
+            row.push(value);
+        }
+
+        matrix.push(row);
+    }
+
+    historyN = [];
+    historyTime = [];
+
+    document.getElementById("results").innerHTML = "";
+
+    document.getElementById("answer").innerText = "";
+
+    document.getElementById("progress").value = 0;
+
+    document.getElementById("status").innerText =
+        "Calculating...";
+
+    if (chart) {
+        chart.destroy();
+        chart = null;
+    }
+
+    setBusy(true);
+
+    worker.postMessage({
+        size: n,
+        matrix: matrix
+    });
+}
+
+
+worker.onmessage = function(event) {
+
+    const data = event.data;
+
+    if (data.type === "ready") {
+
+        ready = true;
+
+        document.getElementById("status").innerText =
+            "Python is ready.";
+
+        setBusy(false);
+    }
+
+    if (data.type === "progress") {
+
+        document.getElementById("progress").value =
+            data.percent;
+
+        document.getElementById("status").innerText =
+            "Matrix: " + data.n + " × " + data.n +
+            " | Progress: " + data.percent.toFixed(2) + "%" +
+            " | Elapsed: " + data.elapsed.toFixed(2) + " s" +
+            " | Remaining: " + data.remaining.toFixed(2) + " s" +
+            " | Calls: " + data.calls.toLocaleString();
+    }
+
+    if (data.type === "result") {
+
+        historyN.push(data.n);
+
+        historyTime.push(data.time);
+
+        const row = document.getElementById("results").insertRow();
+
+        const values = [
+            data.n + " × " + data.n,
+            data.determinant,
+            data.calls.toLocaleString(),
+            data.time.toFixed(6)
+        ];
+
+        values.forEach(value => {
+            row.insertCell().textContent = value;
+        });
+
+        drawChart();
+    }
+
+    if (data.type === "completed") {
+
+        document.getElementById("progress").value = 100;
+
+        document.getElementById("answer").innerText =
+            "Determinant: " + data.determinant;
+
+        document.getElementById("status").innerText =
+            "Completed | Total Calls: " +
+            data.calls.toLocaleString() +
+            " | Total Time: " +
+            data.time.toFixed(4) + " seconds";
+
+        setBusy(false);
+    }
+
+    if (data.type === "error") {
+
+        document.getElementById("status").innerText =
+            data.message;
+
+        setBusy(false);
+    }
+};
+
+
+worker.onerror = function(event) {
+
+    document.getElementById("status").innerText =
+        "Python worker error: " + event.message;
+
+    setBusy(false);
+};
+
+
+function drawChart() {
+
+    if (typeof Chart === "undefined") {
+        return;
+    }
+
+    if (chart) {
+
+        chart.data.labels = [...historyN];
+
+        chart.data.datasets[0].data = [...historyTime];
+
+        chart.update();
+
+        return;
+    }
+
+    chart = new Chart(
+        document.getElementById("timeChart"),
+        {
+            type: "line",
+
+            data: {
+                labels: [...historyN],
+
+                datasets: [{
+                    label: "Execution Time (seconds)",
+                    data: [...historyTime],
+                    borderColor: "#2563eb",
+                    backgroundColor: "#2563eb",
+                    pointRadius: 5,
+                    tension: 0
+                }]
+            },
+
+            options: {
+                responsive: true,
+
+                animation: false,
+
+                plugins: {
+                    title: {
+                        display: true,
+                        text: "Laplace Time Complexity"
+                    }
+                },
+
+                scales: {
+                    x: {
+                        title: {
+                            display: true,
+                            text: "Matrix Size"
+                        }
+                    },
+
+                    y: {
+                        beginAtZero: true,
+
+                        title: {
+                            display: true,
+                            text: "Time (seconds)"
+                        }
+                    }
+                }
+            }
+        }
+    );
+}
+
+generateMatrix();
+
+</script>
+
+</body>
+</html>
